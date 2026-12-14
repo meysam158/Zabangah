@@ -44,7 +44,7 @@ jobs:
 
           def natural_key(path):
               return [int(part) if part.isdigit() else part.lower()
-                      for part in re.split(r"(\\d+)", str(path))]
+                      for part in re.split(r"([0-9]+)", str(path))]
 
           pages = sorted(root.glob("*/code.html"), key=natural_key)
           pages += sorted(root.glob("*/*/code.html"), key=natural_key)
@@ -64,8 +64,8 @@ jobs:
                   title = re.sub(r"<.*?>", "", match.group(1)).strip() or title
               entries.append((target.name, title))
 
-          # IMPORTANT: use a real newline separator, not the two visible characters \\ and n.
-          links = "\\n".join(
+          # Use actual line breaks between anchors so no literal escape text reaches the UI.
+          links = chr(10).join(
               f'<a class="page-card" href="pages/{html.escape(name)}">'
               f'<span class="card-icon" aria-hidden="true">◈</span>'
               f'<span class="card-title">{html.escape(title)}</span>'
