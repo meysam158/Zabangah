@@ -1,0 +1,52 @@
+name: Replace Zabangah project files from Stitch ZIP
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/unpack-stitch.yml"
+      - "stitch_modern_web_redesign.zip"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  replace-project:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Extract Stitch project and replace old root files
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="stitch_modern_web_redesign.zip"
+          test -f "$archive"
+          rm -rf /tmp/zabangah-stitch
+          mkdir -p /tmp/zabangah-stitch
+          unzip -q "$archive" -d /tmp/zabangah-stitch
+          source_dir="/tmp/zabangah-stitch/stitch_modern_web_redesign"
+          test -d "$source_dir"
+          # Remove previous project files, while preserving the source archive and GitHub automation.
+          find . -mindepth 1 -maxdepth 1 ! -name '.git' ! -name '.github' ! -name "$archive" -exec rm -rf {} +
+          cp -a "$source_dir"/. .
+          echo "Extracted files:"
+          find . -maxdepth 3 -type f ! -path './.git/*' | sort
+
+      - name: Commit and push replacement
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No file changes to commit."
+            exit 0
+          fi
+          git commit -m "Replace Zabangah project with Stitch redesign"
+          git push
