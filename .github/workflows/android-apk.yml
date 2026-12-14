@@ -1,0 +1,169 @@
+name: Build Zabangah Android APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/android-apk.yml"
+      - "_*/**"
+      - "cefr/**"
+      - "a1_c2/**"
+      - "assets/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Create Android WebView project from Stitch pages
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p app/src/main/assets/pages app/src/main/java/ir/zabangah/app
+          python3 - <<'PY'
+          import pathlib, shutil, html
+          root = pathlib.Path(".")
+          dest = root / "app/src/main/assets/pages"
+          pages = sorted(root.glob("*/code.html")) + sorted(root.glob("*/*/code.html"))
+          pages = [p for p in pages if not any(x in p.parts for x in (".git", "app"))]
+          if not pages:
+              raise SystemExit("No Stitch code.html pages found")
+          entries = []
+          for i, src in enumerate(pages, 1):
+              folder = src.parent.name
+              target = dest / f"{folder}.html"
+              shutil.copy2(src, target)
+              title = "زبانگاه"
+              text = src.read_text(encoding="utf-8", errors="ignore")
+              import re
+              m = re.search(r"<title[^>]*>(.*?)</title>", text, re.I|re.S)
+              if m:
+                  title = re.sub(r"<.*?>", "", m.group(1)).strip() or title
+              entries.append((target.name, title))
+          links = "\\n".join(f'<a href="pages/{html.escape(name)}">{html.escape(title)}</a>' for name,title in entries)
+          page = """<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#123c32"><title>زبانگاه</title><style>*{box-sizing:border-box}body{margin:0;padding:24px;background:#f5f7f4;color:#18372f;font-family:Tahoma,Arial,sans-serif}header{padding:26px 20px;background:linear-gradient(135deg,#123c32,#26745a);color:white;border-radius:22px;margin-bottom:22px}h1{margin:0 0 8px}p{margin:0;opacity:.9}.pages{display:grid;gap:12px}a{display:block;text-decoration:none;color:#18372f;background:white;border:1px solid #dce7df;border-radius:16px;padding:18px;font-weight:700;box-shadow:0 5px 16px #163c3010}a:active{transform:scale(.99)}</style></head><body><header><h1>زبانگاه</h1><p>یادگیری زبان از A1 تا C2</p></header><main class="pages">""" + links + """</main></body></html>"""
+          (root / "app/src/main/assets/index.html").write_text(page, encoding="utf-8")
+          print(f"Packaged {len(entries)} Stitch screens")
+          PY
+
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
+          rootProject.name = "Zabangah"
+          include(":app")
+          EOF
+
+          cat > build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application' version '8.7.3' apply false
+              id 'org.jetbrains.kotlin.android' version '2.0.21' apply false
+          }
+          EOF
+
+          cat > app/build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application'
+              id 'org.jetbrains.kotlin.android'
+          }
+          android {
+              namespace 'ir.zabangah.app'
+              compileSdk 35
+              defaultConfig {
+                  applicationId 'ir.zabangah.app'
+                  minSdk 23
+                  targetSdk 35
+                  versionCode 1
+                  versionName '1.0.0'
+              }
+          }
+          EOF
+
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET" />
+              <application android:theme="@android:style/Theme.Material.Light.NoActionBar" android:label="زبانگاه" android:usesCleartextTraffic="true">
+                  <activity android:name=".MainActivity" android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat > app/src/main/java/ir/zabangah/app/MainActivity.kt <<'EOF'
+          package ir.zabangah.app
+
+          import android.app.Activity
+          import android.os.Bundle
+          import android.webkit.WebChromeClient
+          import android.webkit.WebView
+          import android.webkit.WebViewClient
+          import android.webkit.WebResourceRequest
+          import android.view.View
+          import android.graphics.Color
+
+          class MainActivity : Activity() {
+              private lateinit var web: WebView
+              @Suppress("DEPRECATION")
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  window.statusBarColor = Color.rgb(18, 60, 50)
+                  window.navigationBarColor = Color.rgb(18, 60, 50)
+                  web = WebView(this)
+                  web.settings.javaScriptEnabled = true
+                  web.settings.domStorageEnabled = true
+                  web.settings.allowFileAccess = true
+                  web.settings.allowContentAccess = true
+                  web.webViewClient = object : WebViewClient() {
+                      override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = false
+                  }
+                  web.webChromeClient = WebChromeClient()
+                  setContentView(web)
+                  if (savedInstanceState == null) web.loadUrl("file:///android_asset/index.html")
+                  else web.restoreState(savedInstanceState)
+              }
+              override fun onSaveInstanceState(outState: Bundle) {
+                  super.onSaveInstanceState(outState)
+                  web.saveState(outState)
+              }
+              @Deprecated("Deprecated in Java")
+              override fun onBackPressed() {
+                  if (web.canGoBack()) web.goBack() else super.onBackPressed()
+              }
+              override fun onDestroy() {
+                  web.destroy()
+                  super.onDestroy()
+              }
+          }
+          EOF
+
+          gradle wrapper --gradle-version 8.9
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Zabangah-debug-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
