@@ -15,7 +15,8 @@ jobs:
   replace-project:
     runs-on: ubuntu-latest
     steps:
-      # Trigger extraction on this workflow update.\n      - name: Checkout repository
+      # Trigger extraction on this workflow update.
+      - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
