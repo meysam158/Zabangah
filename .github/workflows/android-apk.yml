@@ -56,6 +56,7 @@ jobs:
           # links such as ../lesson-studio/LanguitoLessonStudio.html; flattening
           # them into one directory silently breaks navigation.
           route_map = {
+              "_1": ("welcome", "ZabangahWelcome.html"),
               "_2": ("home-dashboard", "LanguitoHomeDashboard.html"),
               "_3": ("learning-path", "LanguitoLearningPath.html"),
               "_4": ("lesson-studio", "LanguitoLessonStudio.html"),
@@ -85,7 +86,7 @@ jobs:
 
           # Build links to the real routes, with language selection as the first action.
           entries.sort(key=lambda item: (
-              0 if item[0] == "language-select" else 1, item[2]))
+              0 if item[0] == "welcome" else (1 if item[0] == "language-select" else 2), item[2]))
           links = chr(10).join(
               f'<a class="page-card" href="pages/{html.escape(folder)}/{html.escape(filename)}">'
               f'<span class="card-icon" aria-hidden="true">◈</span>'
