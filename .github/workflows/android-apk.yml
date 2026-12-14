@@ -52,26 +52,66 @@ jobs:
           if not pages:
               raise SystemExit("No Stitch code.html pages found")
 
+          # Keep each screen in a stable, named folder. Stitch pages use relative
+          # links such as ../lesson-studio/LanguitoLessonStudio.html; flattening
+          # them into one directory silently breaks navigation.
+          route_map = {
+              "_2": ("home-dashboard", "LanguitoHomeDashboard.html"),
+              "_3": ("learning-path", "LanguitoLearningPath.html"),
+              "_4": ("lesson-studio", "LanguitoLessonStudio.html"),
+              "_5": ("compete-leagues", "LanguitoCompeteLeagues.html"),
+              "_6": ("profile-community", "LanguitoProfileCommunity.html"),
+              "_7": ("vip-ads-shop", "LanguitoVipAdsShop.html"),
+              "_8": ("language-select", "LanguitoLanguageSelect.html"),
+              "_9": ("revision-analytics", "LanguitoRevisionAnalytics.html"),
+              "_12": ("peer-community", "ZabangahPeerCommunity.html"),
+              "cefr": ("placement-test", "LanguitoPlacementTest.html"),
+              "a1_c2": ("cefr-curriculum", "LanguitoCefrCurriculum.html"),
+          }
           entries = []
           for src in pages:
-              folder = src.parent.name
-              target = dest / f"{folder}.html"
+              source_folder = src.parent.name
+              route_folder, filename = route_map.get(
+                  source_folder, (source_folder, "index.html"))
+              target = dest / route_folder / filename
+              target.parent.mkdir(parents=True, exist_ok=True)
               shutil.copy2(src, target)
               title = "زبانگاه"
               source_text = src.read_text(encoding="utf-8", errors="ignore")
               match = re.search(r"<title[^>]*>(.*?)</title>", source_text, re.I | re.S)
               if match:
                   title = re.sub(r"<.*?>", "", match.group(1)).strip() or title
-              entries.append((target.name, title))
+              entries.append((route_folder, filename, title))
 
-          # Use actual line breaks between anchors so no literal escape text reaches the UI.
+          # Build links to the real routes, with language selection as the first action.
+          entries.sort(key=lambda item: (
+              0 if item[0] == "language-select" else 1, item[2]))
           links = chr(10).join(
-              f'<a class="page-card" href="pages/{html.escape(name)}">'
+              f'<a class="page-card" href="pages/{html.escape(folder)}/{html.escape(filename)}">'
               f'<span class="card-icon" aria-hidden="true">◈</span>'
               f'<span class="card-title">{html.escape(title)}</span>'
               f'<span class="card-arrow" aria-hidden="true">←</span></a>'
-              for name, title in entries
+              for folder, filename, title in entries
           )
+
+          # Add a lightweight manifest so Android assets never point at a missing file.
+          (root / "app/src/main/assets/manifest.webmanifest").write_text(
+              '{"name":"زبانگاه","short_name":"زبانگاه","start_url":"index.html",'
+              '"display":"standalone","background_color":"#f4f7f4","theme_color":"#123c32",'
+              '"lang":"fa","dir":"rtl"}', encoding="utf-8")
+          # Keep the three original screenshot-only Stitch exports in the APK too.
+          screenshot_dir = root / "app/src/main/assets/source-screenshots"
+          screenshot_dir.mkdir(parents=True, exist_ok=True)
+          for folder in ("_1", "_10", "_11"):
+              shot = root / folder / "screen.jpeg"
+              if shot.exists():
+                  shutil.copy2(shot, screenshot_dir / f"{folder}.jpeg")
+
+          # Validate every generated route before attempting the Android build.
+          for folder, filename, _ in entries:
+              if not (dest / folder / filename).is_file():
+                  raise SystemExit(f"Missing packaged page: {folder}/{filename}")
+          print(f"Packaged {len(entries)} original HTML screens; screenshot-only exports retained separately.")
 
           page = """<!doctype html>
           <html lang="fa" dir="rtl">
